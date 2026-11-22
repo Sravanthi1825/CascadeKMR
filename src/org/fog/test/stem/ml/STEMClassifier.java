@@ -6,29 +6,50 @@ public class STEMClassifier {
     private final DecisionTreeClassifier decisionTree;
     private final RandomForestClassifier randomForest;
 
-    // Equal weighting for initial experiments
-    private static final double RHO = 0.5;
+    // Configurable voting weights.
+    private final double rho;
+
     private static final int NUM_CLASSES = 3;
-    private static final int NUM_FEATURES = 6;
 
     private boolean trained = false;
+    private int numberOfFeatures = -1;
 
+    // Default constructor: 50% DT and 50% RF.
     public STEMClassifier() {
+        this(0.5);
+    }
+
+    // Custom constructor.
+    // rho = Decision Tree weight.
+    // (1-rho) = Random Forest weight.
+    public STEMClassifier(double rho) {
+
+        if (rho < 0.0 || rho > 1.0
+                || !Double.isFinite(rho)) {
+            throw new IllegalArgumentException(
+                    "Voting weight must be between 0 and 1.");
+        }
+
+        this.rho = rho;
+
         decisionTree = new DecisionTreeClassifier();
         randomForest = new RandomForestClassifier();
     }
 
-    // Train both models
+    // Train both classifiers.
     public void train(double[][] features, int[] labels) {
 
         if (features == null || labels == null
                 || features.length == 0
-                || features.length != labels.length) {
+                || features.length != labels.length
+                || features[0] == null
+                || features[0].length == 0) {
 
             throw new IllegalArgumentException(
-                    "Training features and labels must be non-empty "
-                    + "and have equal sizes.");
+                    "Invalid training data.");
         }
+
+        numberOfFeatures = features[0].length;
 
         for (double[] sample : features) {
             validateFeatures(sample);
@@ -51,9 +72,18 @@ public class STEMClassifier {
 
         System.out.println(
                 "STEM Random Forest trained successfully.");
+
+        System.out.println(
+                "Decision Tree weight: " + rho);
+
+        System.out.println(
+                "Random Forest weight: " + (1.0 - rho));
+
+        System.out.println(
+                "Input feature count: " + numberOfFeatures);
     }
 
-    // Combine predictions using soft voting
+    // Combine probability outputs using weighted soft voting.
     public double[] predictProbabilities(double[] features) {
 
         if (!trained) {
@@ -69,28 +99,20 @@ public class STEMClassifier {
         double[] rfProbabilities =
                 randomForest.predictProbabilities(features);
 
-        if (dtProbabilities == null
-                || rfProbabilities == null
-                || dtProbabilities.length != NUM_CLASSES
-                || rfProbabilities.length != NUM_CLASSES) {
-
-            throw new IllegalStateException(
-                    "Classifier returned invalid probability output.");
-        }
-
-        double[] finalProbabilities = new double[NUM_CLASSES];
+        double[] finalProbabilities =
+                new double[NUM_CLASSES];
 
         for (int i = 0; i < NUM_CLASSES; i++) {
 
             finalProbabilities[i] =
-                    RHO * dtProbabilities[i]
-                    + (1.0 - RHO) * rfProbabilities[i];
+                    rho * dtProbabilities[i]
+                    + (1.0 - rho) * rfProbabilities[i];
         }
 
         return finalProbabilities;
     }
 
-    // Return final predicted class
+    // Return the final predicted class.
     public int predict(double[] features) {
 
         double[] probabilities =
@@ -100,7 +122,9 @@ public class STEMClassifier {
 
         for (int i = 1; i < probabilities.length; i++) {
 
-            if (probabilities[i] > probabilities[predictedClass]) {
+            if (probabilities[i] >
+                    probabilities[predictedClass]) {
+
                 predictedClass = i;
             }
         }
@@ -127,20 +151,27 @@ public class STEMClassifier {
     }
 
     public double getRho() {
-        return RHO;
+        return rho;
+    }
+
+    public int getNumberOfFeatures() {
+        return numberOfFeatures;
     }
 
     private void validateFeatures(double[] features) {
 
-        if (features == null || features.length != NUM_FEATURES) {
+        if (features == null
+                || features.length != numberOfFeatures) {
+
             throw new IllegalArgumentException(
-                    "Expected exactly " + NUM_FEATURES
+                    "Expected " + numberOfFeatures
                     + " input features.");
         }
 
         for (double value : features) {
 
-            if (Double.isNaN(value) || Double.isInfinite(value)) {
+            if (!Double.isFinite(value)) {
+
                 throw new IllegalArgumentException(
                         "Feature values must be finite.");
             }
